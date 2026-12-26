@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STL Vinyl Studio — Universal Scale 3D Record Player</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="studio-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true"></div>
+        <div>
+          <h1>STL Vinyl Studio</h1>
+          <p>Scale-invariant 3D STL turntable · lateral (Δr), vertical (Δz) &amp; V-groove audio reconstruction</p>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button id="loadDemoBtn" class="amber" type="button">Load songs.stl</button>
+        <label class="file-btn">
+          Open STL File
+          <input id="stlInput" type="file" accept=".stl,model/stl,application/octet-stream" />
+        </label>
+        <label class="field">
+          Units
+          <select id="unitSelect">
+            <option value="auto" selected>Auto</option>
+            <option value="mm">mm</option>
+            <option value="cm">cm</option>
+            <option value="m">m</option>
+            <option value="in">in</option>
+            <option value="um">µm</option>
+            <option value="raw">raw</option>
+          </select>
+        </label>
+        <button id="wav16Btn" type="button" disabled>Export 16-bit WAV</button>
+        <button id="wav24Btn" type="button" disabled>24-bit WAV</button>
+      </div>
+    </header>
+
+    <!-- Drop Banner -->
+    <div id="dropZone" class="drop-banner">
+      <span>Drop any <code>.stl</code> record mesh here (mm, cm, m, inches, or raw units; binary or ASCII; centered or off-origin). Click on the 3D record to drop the stylus anywhere.</span>
+      <span id="fileBadge" class="pill">No STL Loaded</span>
+    </div>
+
+    <!-- Dimension & Geometry Telemetry -->
+    <section class="telemetry-strip">
+      <div class="stat-card">
+        <div class="stat-label">STL Dimensions (X × Y × Z)</div>
+        <div id="statDims" class="stat-val">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Groove Radial Band</div>
+        <div id="statGrooveSpan" class="stat-val">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Detected Carrier</div>
+        <div id="statModulation" class="stat-val accent">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Spiral Turns / Rings</div>
+        <div id="statTurns" class="stat-val amber">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Mesh Density</div>
+        <div id="statTris" class="stat-val">—</div>
+      </div>
+    </section>
+
+    <!-- Main Turntable & Analyzers -->
+    <main class="deck-grid">
+      <!-- Left: 3D Turntable + 2D Groove Inspector -->
+      <section class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span>Turntable Stage</span>
+            <span id="sideBadge" class="pill">Side A (+Z)</span>
+          </div>
+          <div class="view-tabs">
+            <button id="viewSplitBtn" class="active" type="button">Split 3D + 2D</button>
+            <button id="view3dBtn" type="button">3D Turntable</button>
+            <button id="view2dBtn" type="button">2D Relief Map</button>
+          </div>
+        </div>
+
+        <div id="stageWrap" class="stage-wrap split">
+          <canvas id="glCanvas"></canvas>
+          <canvas id="discCanvas"></canvas>
+          <div id="stageHint" class="stage-overlay-hint">Drag to orbit · Scroll to zoom · Click disc to drop needle</div>
+        </div>
+
+        <div class="cam-bar">
+          <div class="controls-wrap">
+            <span class="field">Camera:</span>
+            <button type="button" class="cam-preset" data-cam="default">3/4 Deck</button>
+            <button type="button" class="cam-preset" data-cam="top">Top-Down</button>
+            <button type="button" class="cam-preset" data-cam="macro">Macro Stylus</button>
+            <button type="button" class="cam-preset" data-cam="edge">Edge Profile</button>
+          </div>
+          <button id="flipSideBtn" type="button" disabled>Flip Record (A ↔ B)</button>
+        </div>
+      </section>
+
+      <!-- Right: Transport, Oscilloscope, FFT Spectrum, VU -->
+      <section class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Transport &amp; Signal Monitors</div>
+          <span id="turnReadout" class="pill">Turn 0.0 / 48</span>
+        </div>
+
+        <div class="transport-box">
+          <div class="transport-row">
+            <button id="playBtn" class="primary" type="button" disabled>Play</button>
+            <button id="stopBtn" type="button" disabled>Stop</button>
+            <button id="loopBtn" class="active" type="button">Loop: ON</button>
+            <button id="revBtn" type="button">Reverse: OFF</button>
+          </div>
+          <div class="scrubber-row">
+            <span id="timeCur">00:00.0</span>
+            <input id="scrubSlider" type="range" min="0" max="1000" step="1" value="0" disabled />
+            <span id="timeTotal">00:00.0</span>
+          </div>
+        </div>
+
+        <div>
+          <div class="panel-header" style="margin-bottom:6px;">
+            <span class="stat-label">Stereo Groove Waveform (Top: L · Bottom: R)</span>
+            <span class="stat-label">Phase: <strong id="phaseVal" style="color:var(--ink);">+1.00</strong></span>
+          </div>
+          <canvas id="scopeCanvas" class="viz-canvas"></canvas>
+        </div>
+
+        <div>
+          <div class="panel-header" style="margin-bottom:6px;">
+            <span class="stat-label">Live Log-Frequency Spectrum (20 Hz – 18 kHz)</span>
+          </div>
+          <canvas id="spectrumCanvas" class="viz-canvas spec"></canvas>
+        </div>
+
+        <div class="vu-grid">
+          <div class="vu-row">
+            <span>L</span>
+            <div class="vu-track"><div id="vuLeftFill" class="vu-fill"></div></div>
+          </div>
+          <div class="vu-row">
+            <span>R</span>
+            <div class="vu-track"><div id="vuRightFill" class="vu-fill"></div></div>
+          </div>
+          <label class="field">
+            Gain
+            <input id="gainSlider" type="range" min="0" max="1.6" step="0.02" value="0.85" style="width:88px;" />
+            <span id="gainVal" style="font-family:var(--mono);min-width:34px;">0.85</span>
+          </label>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Controls Rack -->
+    <section class="rack-grid">
+      <!-- Speed & Pitch Rack -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Platter Speed &amp; Pitch</div>
+          <div id="speedBadge" class="pill">1.000× (33.333 RPM)</div>
+        </div>
+        <div class="controls-wrap">
+          <button type="button" id="intendedBtn">Intended (33⅓)</button>
+          <button type="button" id="autoPitchBtn" class="primary">Musical Pitch (Auto)</button>
+          <button type="button" class="preset" data-mult="0.0001">0.0001x</button>
+          <button type="button" class="preset" data-mult="0.1">0.1x</button>
+          <button type="button" class="preset" data-mult="0.25">0.25x</button>
+          <button type="button" class="preset" data-mult="0.5">0.5x</button>
+          <button type="button" class="preset" data-mult="1">1x</button>
+          <button type="button" class="preset" data-mult="1.35">45 RPM (1.35x)</button>
+          <button type="button" class="preset" data-mult="2">2x</button>
+          <button type="button" class="preset" data-mult="10">10x</button>
+          <button type="button" class="preset" data-mult="20">20x</button>
+          <button type="button" class="preset" data-mult="100">100x</button>
+          <button type="button" class="preset" data-mult="1000000">1e6x</button>
+        </div>
+        <div class="speed-row">
+          <label class="field">
+            Speed (×)
+            <input id="multInput" type="number" step="any" min="0" value="1" style="width:105px;" />
+          </label>
+          <input id="logSlider" type="range" min="-6" max="9" step="0.01" value="0" />
+          <span class="stat-label">Log 10⁻⁶× .. 10⁹×</span>
+        </div>
+      </div>
+
+      <!-- Geometry & Signal Conditioning Rack -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Groove Extraction &amp; Conditioning</div>
+        </div>
+        <div class="controls-wrap">
+          <label class="field">
+            Side
+            <select id="sideSelect">
+              <option value="A" selected>Side A (+Z Top)</option>
+              <option value="B">Side B (−Z Bottom)</option>
+            </select>
+          </label>
+          <label class="field">
+            Layout
+            <select id="layoutSelect">
+              <option value="auto" selected>Auto Detect</option>
+              <option value="dual">Dual-Disc (L &amp; R)</option>
+              <option value="circles">Concentric Circles</option>
+              <option value="single">Single Unified Disc</option>
+            </select>
+          </label>
+          <label class="field">
+            Modulation
+            <select id="modSelect">
+              <option value="auto" selected>Auto Detect</option>
+              <option value="lateral">Lateral (Δr)</option>
+              <option value="vertical">Vertical (Δz)</option>
+              <option value="hybrid">Hybrid (Δr + Δz)</option>
+              <option value="vgroove">45°/45° V-Groove</option>
+            </select>
+          </label>
+          <label class="field">
+            Turns
+            <input id="turnsInput" type="number" min="4" max="512" step="1" placeholder="Auto" style="width:68px;" />
+            <button id="turnsAutoBtn" type="button" style="padding:5px 8px;">Auto</button>
+          </label>
+          <label class="field">
+            Sample Rate
+            <select id="srSelect">
+              <option value="22050">22050 Hz</option>
+              <option value="44100" selected>44100 Hz</option>
+              <option value="48000">48000 Hz</option>
+              <option value="96000">96000 Hz</option>
+            </select>
+          </label>
+          <label class="field">
+            Monitor
+            <select id="monitorSelect">
+              <option value="stereo" selected>L + R Stereo</option>
+              <option value="left">Left Only</option>
+              <option value="right">Right Only</option>
+              <option value="midside">Mid / Side</option>
+            </select>
+          </label>
+          <label class="field">
+            Rumble HPF
+            <select id="hpfSelect">
+              <option value="0">Off</option>
+              <option value="15" selected>15 Hz</option>
+              <option value="30">30 Hz</option>
+            </select>
+          </label>
+          <label class="field">
+            Pickup
+            <select id="pickupSelect">
+              <option value="velocity" selected>Phono Velocity (d/dt)</option>
+              <option value="displacement">Direct Displacement</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="controls-wrap">
+          <button id="swapBtn" type="button">Swap L/R: OFF</button>
+          <button id="invBtn" type="button">Invert R: OFF</button>
+          <button id="mirrorBBtn" type="button" class="active">Flip B Angle: ON</button>
+          <button id="eccBtn" type="button" class="active">Centering Fix: ON</button>
+          <button id="declickBtn" type="button">De-Click: OFF</button>
+          <button id="mirrorAudioBtn" type="button" style="display:none;">Mirror Modulated Side: OFF</button>
+        </div>
+
+        <div id="status" class="status-log">Ready — drop an STL file or click "Load songs.stl" to begin.</div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
